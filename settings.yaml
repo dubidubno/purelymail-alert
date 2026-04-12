@@ -1,0 +1,6 @@
+default:
+  smtp_host: "smtp.example.com"
+  smtp_port: 587
+  smtp_user: "alerts@example.com"
+  smtp_from: "alerts@example.com"
+  smtp_to:   "admin@example.com"

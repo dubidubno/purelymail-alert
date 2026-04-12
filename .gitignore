@@ -1,4 +1,4 @@
-.secrets.toml
+.secrets.yaml
 .venv/
 log/
 __pycache__/
