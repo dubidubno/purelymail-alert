@@ -51,7 +51,7 @@ log.addHandler(_console_handler)
 # Config
 # ---------------------------------------------------------------------------
 
-settings = Dynaconf(load_dotenv=True)
+settings = Dynaconf(settings_files=["settings.toml", ".secrets.toml"])
 
 API_BASE = "https://purelymail.com"
 IMAP_HOST = "imap.purelymail.com"
