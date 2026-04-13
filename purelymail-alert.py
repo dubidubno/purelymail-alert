@@ -52,14 +52,19 @@ settings = Dynaconf(settings_files=["settings.yaml", ".secrets.yaml"])
 API_BASE = "https://purelymail.com"
 IMAP_HOST = "imap.purelymail.com"
 IMAP_PORT = 993
-CREDS_FILE = Path.home() / ".purelymail_users"
+CREDS_FILE = Path(__file__).parent / "users.yaml"
+
+
+def fatal(msg: str) -> None:
+    print(f"ERROR: {msg}", file=sys.stderr)
+    log.error(msg)
+    sys.exit(1)
 
 
 def get_token() -> str:
     token = settings.get("PURELYMAIL_API_TOKEN", "")
     if not token:
-        log.error("PURELYMAIL_API_TOKEN not set in .secrets.yaml")
-        sys.exit(1)
+        fatal("PURELYMAIL_API_TOKEN not set in .secrets.yaml")
     return token
 
 
@@ -69,8 +74,7 @@ def get_token() -> str:
 
 def load_credentials() -> list[tuple[str, str]]:
     if not CREDS_FILE.exists():
-        log.error("Credentials file not found: %s", CREDS_FILE)
-        sys.exit(1)
+        fatal(f"Credentials file not found: {CREDS_FILE}")
     creds = []
     for raw in CREDS_FILE.read_text().splitlines():
         line = raw.strip()
