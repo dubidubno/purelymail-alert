@@ -175,7 +175,7 @@ def build_report(entries: list[tuple[str, str]], clean: int) -> str:
     lines.append("")
     lines.append(socket.gethostname())
     lines.append(str(Path(__file__).resolve()))
-    lines.append(datetime.now().isoformat(timespec="seconds"))
+    lines.append(datetime.now().astimezone().isoformat(timespec="seconds"))
     return "\n".join(lines)
 
 
