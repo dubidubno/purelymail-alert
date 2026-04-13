@@ -92,6 +92,25 @@ def load_credentials() -> list[tuple[str, str]]:
 # Purelymail API
 # ---------------------------------------------------------------------------
 
+def check_account_credit(token: str) -> str | None:
+    req = urllib.request.Request(
+        f"{API_BASE}/api/v0/checkAccountCredit",
+        data=b"{}",
+        headers={
+            "Purelymail-Api-Token": token,
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            body = json.loads(resp.read())
+            return body["result"]["credit"]
+    except Exception as exc:
+        log.error("Failed to call checkAccountCredit API: %s", exc)
+        return None
+
+
 def list_api_users(token: str) -> list[str]:
     req = urllib.request.Request(
         f"{API_BASE}/api/v0/listUser",
@@ -162,7 +181,7 @@ def check_imap(user: str, password: str) -> tuple[bool, int | None]:
 # Output helpers
 # ---------------------------------------------------------------------------
 
-def build_report(entries: list[tuple[str, str]], clean: int) -> str:
+def build_report(entries: list[tuple[str, str]], clean: int, credit: str | None) -> str:
     lines = []
     if entries:
         width = max(len(user) for user, _ in entries)
@@ -174,6 +193,8 @@ def build_report(entries: list[tuple[str, str]], clean: int) -> str:
     if not lines:
         lines.append("All clear.")
     lines.append("")
+    if credit is not None:
+        lines.append(f"Account credit: {credit}")
     lines.append(socket.gethostname())
     lines.append(str(Path(__file__).resolve()))
     lines.append(datetime.now().astimezone().isoformat(timespec="seconds"))
@@ -229,6 +250,7 @@ def main() -> None:
     cred_users = {user for user, _ in creds}
 
     api_users = list_api_users(token)
+    credit = check_account_credit(token)
 
     entries: list[tuple[str, str]] = []
     clean = 0
@@ -249,7 +271,7 @@ def main() -> None:
         elif unseen == 0:
             clean += 1
 
-    report = build_report(entries, clean)
+    report = build_report(entries, clean, credit)
 
     if args.email:
         today = date.today().isoformat()
