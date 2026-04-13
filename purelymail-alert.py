@@ -163,7 +163,11 @@ def check_imap(user: str, password: str) -> tuple[bool, int | None]:
 # ---------------------------------------------------------------------------
 
 def build_report(entries: list[tuple[str, str]], clean: int) -> str:
-    lines = [f"{user}: {msg}" for user, msg in entries]
+    lines = []
+    if entries:
+        width = max(len(user) for user, _ in entries)
+        for user, msg in entries:
+            lines.append(f"{user:<{width}}  {msg}")
     if clean:
         lines.append(f"{clean} account{'s' if clean != 1 else ''} with no new mail")
     if not lines:
