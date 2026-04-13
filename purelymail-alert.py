@@ -52,7 +52,7 @@ settings = Dynaconf(settings_files=["settings.yaml", ".secrets.yaml"])
 API_BASE = "https://purelymail.com"
 IMAP_HOST = "imap.purelymail.com"
 IMAP_PORT = 993
-CREDS_FILE = Path(__file__).parent / "users.yaml"
+CREDS_FILE = Path(__file__).parent / "user_passwords"
 
 
 def fatal(msg: str) -> None:
