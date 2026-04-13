@@ -10,12 +10,12 @@ import html
 import imaplib
 import json
 import logging
-import os
 import re
 import smtplib
+import socket
 import sys
 import urllib.request
-from datetime import date
+from datetime import date, datetime
 from email.mime.text import MIMEText
 from logging.handlers import TimedRotatingFileHandler
 from pathlib import Path
@@ -172,6 +172,10 @@ def build_report(entries: list[tuple[str, str]], clean: int) -> str:
         lines.append(f"{clean} account{'s' if clean != 1 else ''} with no new mail")
     if not lines:
         lines.append("All clear.")
+    lines.append("")
+    lines.append(socket.gethostname())
+    lines.append(str(Path(__file__).resolve()))
+    lines.append(datetime.now().isoformat(timespec="seconds"))
     return "\n".join(lines)
 
 
