@@ -6,6 +6,7 @@ Plain text output by default; pass --email to send an HTML email instead.
 """
 
 import argparse
+import csv
 import html
 import imaplib
 import json
@@ -53,6 +54,7 @@ API_BASE = "https://purelymail.com"
 IMAP_HOST = "imap.purelymail.com"
 IMAP_PORT = 993
 CREDS_FILE = Path(__file__).parent / "user_passwords"
+CREDIT_HISTORY = Path(__file__).parent / "credit_history.csv"
 
 
 def fatal(msg: str) -> None:
@@ -109,6 +111,18 @@ def check_account_credit(token: str) -> str | None:
     except Exception as exc:
         log.error("Failed to call checkAccountCredit API: %s", exc)
         return None
+
+
+def append_credit_history(credit: str) -> None:
+    new_file = not CREDIT_HISTORY.exists() or CREDIT_HISTORY.stat().st_size == 0
+    with CREDIT_HISTORY.open("a", newline="") as f:
+        writer = csv.writer(f)
+        if new_file:
+            writer.writerow(["datetime", "credit"])
+        writer.writerow([
+            datetime.now().astimezone().isoformat(timespec="seconds"),
+            f"{float(credit):.2f}",
+        ])
 
 
 def list_api_users(token: str) -> list[str]:
@@ -251,6 +265,8 @@ def main() -> None:
 
     api_users = list_api_users(token)
     credit = check_account_credit(token)
+    if credit is not None:
+        append_credit_history(credit)
 
     entries: list[tuple[str, str]] = []
     clean = 0
