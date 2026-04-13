@@ -162,7 +162,7 @@ def check_imap(user: str, password: str) -> tuple[bool, int | None]:
 # Output helpers
 # ---------------------------------------------------------------------------
 
-def build_report(warnings: list[str], unread: list[tuple[str, int]]) -> str:
+def build_report(warnings: list[str], unread: list[tuple[str, int]], clean: int) -> str:
     lines = []
     for w in warnings:
         lines.append(f"[WARN] {w}")
@@ -170,6 +170,8 @@ def build_report(warnings: list[str], unread: list[tuple[str, int]]) -> str:
         lines.append("Unread mail:")
         for user, count in unread:
             lines.append(f"  {user}: {count} unseen")
+    if clean:
+        lines.append(f"{clean} account{'s' if clean != 1 else ''} with no new mail")
     if not lines:
         lines.append("All clear.")
     return "\n".join(lines)
@@ -236,6 +238,7 @@ def main() -> None:
             warnings.append(msg)
 
     # IMAP check for each credential
+    clean = 0
     for user, password in creds:
         login_ok, unseen = check_imap(user, password)
         if not login_ok:
@@ -243,8 +246,10 @@ def main() -> None:
             warnings.append(msg)
         elif unseen is not None and unseen > 0:
             unread.append((user, unseen))
+        elif unseen == 0:
+            clean += 1
 
-    report = build_report(warnings, unread)
+    report = build_report(warnings, unread, clean)
 
     if args.email:
         today = date.today().isoformat()
