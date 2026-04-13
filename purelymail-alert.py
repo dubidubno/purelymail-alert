@@ -194,7 +194,7 @@ def build_report(entries: list[tuple[str, str]], clean: int, credit: str | None)
         lines.append("All clear.")
     lines.append("")
     if credit is not None:
-        lines.append(f"Account credit: {credit}")
+        lines.append(f"Account credit: {float(credit):.2f}")
     lines.append(socket.gethostname())
     lines.append(str(Path(__file__).resolve()))
     lines.append(datetime.now().astimezone().isoformat(timespec="seconds"))
