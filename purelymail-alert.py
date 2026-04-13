@@ -162,14 +162,8 @@ def check_imap(user: str, password: str) -> tuple[bool, int | None]:
 # Output helpers
 # ---------------------------------------------------------------------------
 
-def build_report(warnings: list[str], unread: list[tuple[str, int]], clean: int) -> str:
-    lines = []
-    for w in warnings:
-        lines.append(f"[WARN] {w}")
-    if unread:
-        lines.append("Unread mail:")
-        for user, count in unread:
-            lines.append(f"  {user}: {count} unseen")
+def build_report(entries: list[tuple[str, str]], clean: int) -> str:
+    lines = [f"{user}: {msg}" for user, msg in entries]
     if clean:
         lines.append(f"{clean} account{'s' if clean != 1 else ''} with no new mail")
     if not lines:
@@ -227,33 +221,30 @@ def main() -> None:
 
     api_users = list_api_users(token)
 
-    warnings: list[str] = []
-    unread: list[tuple[str, int]] = []
+    entries: list[tuple[str, str]] = []
+    clean = 0
 
     # Cross-reference: API users with no credentials entry
     for api_user in sorted(api_users):
         if api_user not in cred_users:
-            msg = f"No credentials for API user: {api_user}"
-            log.warning(msg)
-            warnings.append(msg)
+            log.warning("No credentials for API user: %s", api_user)
+            entries.append((api_user, "missing from password file"))
 
     # IMAP check for each credential
-    clean = 0
     for user, password in creds:
         login_ok, unseen = check_imap(user, password)
         if not login_ok:
-            msg = f"Login failed for {user} (password may have changed)"
-            warnings.append(msg)
+            entries.append((user, "login error"))
         elif unseen is not None and unseen > 0:
-            unread.append((user, unseen))
+            entries.append((user, f"{unseen} unread"))
         elif unseen == 0:
             clean += 1
 
-    report = build_report(warnings, unread, clean)
+    report = build_report(entries, clean)
 
     if args.email:
         today = date.today().isoformat()
-        if warnings or unread:
+        if entries:
             subject = f"Purelymail alert — {today}"
         else:
             subject = f"Purelymail — All clear ({today})"
