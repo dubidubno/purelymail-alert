@@ -42,10 +42,6 @@ _file_handler.setLevel(logging.DEBUG)
 _file_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
 log.addHandler(_file_handler)
 
-_console_handler = logging.StreamHandler(sys.stderr)
-_console_handler.setLevel(logging.WARNING)
-_console_handler.setFormatter(logging.Formatter("%(levelname)s %(message)s"))
-log.addHandler(_console_handler)
 
 # ---------------------------------------------------------------------------
 # Config
@@ -62,7 +58,7 @@ CREDS_FILE = Path.home() / ".purelymail_users"
 def get_token() -> str:
     token = settings.get("PURELYMAIL_API_TOKEN", "")
     if not token:
-        log.error("PURELYMAIL_API_TOKEN not set in .env")
+        log.error("PURELYMAIL_API_TOKEN not set in .secrets.yaml")
         sys.exit(1)
     return token
 
