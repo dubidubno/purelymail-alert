@@ -169,6 +169,7 @@ def build_report(entries: list[tuple[str, str]], clean: int) -> str:
         for user, msg in entries:
             lines.append(f"{user:<{width}}  {msg}")
     if clean:
+        lines.append("")
         lines.append(f"{clean} account{'s' if clean != 1 else ''} with no new mail")
     if not lines:
         lines.append("All clear.")
