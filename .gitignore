@@ -1,5 +1,5 @@
 .secrets.yaml
-users.yaml
+user_passwords
 .venv/
 log/
 __pycache__/
