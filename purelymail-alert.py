@@ -48,7 +48,8 @@ log.addHandler(_file_handler)
 # Config
 # ---------------------------------------------------------------------------
 
-settings = Dynaconf(settings_files=["settings.yaml", ".secrets.yaml"])
+_BASE = Path(__file__).parent
+settings = Dynaconf(settings_files=[_BASE / "settings.yaml", _BASE / ".secrets.yaml"])
 
 API_BASE = "https://purelymail.com"
 IMAP_HOST = "imap.purelymail.com"
@@ -119,9 +120,14 @@ def append_credit_history(credit: str) -> None:
         writer = csv.writer(f)
         if new_file:
             writer.writerow(["datetime", "credit"])
+        try:
+            credit_val = f"{float(credit):.2f}"
+        except (TypeError, ValueError):
+            log.error("Unexpected credit value from API: %r", credit)
+            credit_val = str(credit)
         writer.writerow([
             datetime.now().astimezone().isoformat(timespec="seconds"),
-            f"{float(credit):.2f}",
+            credit_val,
         ])
 
 
@@ -177,7 +183,8 @@ def check_imap(user: str, password: str) -> tuple[bool, int | None]:
         if status != "OK":
             log.error("IMAP STATUS failed for %s: %s", user, data)
             return True, None
-        match = re.search(r"\(UNSEEN (\d+)\)", data[0].decode())
+        raw = data[0].decode() if isinstance(data[0], bytes) else (data[0] or "")
+        match = re.search(r"\(UNSEEN (\d+)\)", raw)
         unseen = int(match.group(1)) if match else 0
         log.info("%s INBOX UNSEEN=%d", user, unseen)
         return True, unseen
@@ -208,7 +215,10 @@ def build_report(entries: list[tuple[str, str]], clean: int, credit: str | None)
         lines.append("All clear.")
     lines.append("")
     if credit is not None:
-        lines.append(f"Account credit: {float(credit):.2f}")
+        try:
+            lines.append(f"Account credit: {float(credit):.2f}")
+        except (TypeError, ValueError):
+            lines.append(f"Account credit: {credit}")
     lines.append(socket.gethostname())
     lines.append(str(Path(__file__).resolve()))
     lines.append(datetime.now().astimezone().isoformat(timespec="seconds"))

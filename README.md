@@ -1,0 +1,75 @@
+# purelymail-alert
+
+Checks all [Purelymail](https://purelymail.com) accounts via IMAP and reports login failures and unread mail. Optionally sends results by email. Also tracks account credit balance over time.
+
+## Setup
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+## Configuration
+
+Copy the example files and edit them:
+
+```bash
+cp settings.example.yaml settings.yaml
+cp .secrets.example.yaml .secrets.yaml
+chmod 600 .secrets.yaml
+```
+
+**`settings.yaml`** — SMTP settings for outgoing alert emails:
+
+```yaml
+smtp_host: "smtp.example.com"
+smtp_port: 587
+smtp_user: "alerts@example.com"
+smtp_from: "alerts@example.com"
+smtp_to:   "admin@example.com"
+```
+
+**`.secrets.yaml`** — API token and SMTP password:
+
+```yaml
+purelymail_api_token: "pm-live-your-token-here"
+smtp_password:        "your-smtp-password-here"
+```
+
+Your API token is found in the Purelymail control panel under **Account → API**.
+
+## User credentials file
+
+Create a file called `user_passwords` (one account per line, `user:password` format):
+
+```
+alice@yourdomain.com:hunter2
+bob@yourdomain.com:correct-horse-battery
+```
+
+```bash
+chmod 600 user_passwords
+```
+
+## Usage
+
+Print report to stdout:
+
+```bash
+.venv/bin/python purelymail-alert.py
+```
+
+Send report by email instead:
+
+```bash
+.venv/bin/python purelymail-alert.py --email
+```
+
+## Cron example
+
+Run daily at 07:00 and email results:
+
+```
+0 7 * * * cd /path/to/purelymail-alert && .venv/bin/python purelymail-alert.py --email
+```
