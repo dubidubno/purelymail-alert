@@ -1,4 +1,5 @@
 .secrets.yaml
+settings.yaml
 user_passwords
 credit_history.csv
 .venv/
