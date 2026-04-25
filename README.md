@@ -66,6 +66,10 @@ Send report by email instead:
 .venv/bin/python purelymail-alert.py --email
 ```
 
+## Logs
+
+Logs are written to the `log/` directory next to the script. One log file per day, kept for 30 days. If something isn't working, check `log/purelymail-alert.log` first.
+
 ## Cron example
 
 Run daily at 07:00 and email results:
