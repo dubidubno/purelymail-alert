@@ -1,7 +1,7 @@
 .secrets.yaml
 settings.yaml
 user_passwords
-credit_history.csv
+credit_history/
 .venv/
 log/
 __pycache__/

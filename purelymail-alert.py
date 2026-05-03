@@ -55,7 +55,6 @@ API_BASE = "https://purelymail.com"
 IMAP_HOST = "imap.purelymail.com"
 IMAP_PORT = 993
 CREDS_FILE = Path(__file__).parent / "user_passwords"
-CREDIT_HISTORY = Path(__file__).parent / "credit_history.csv"
 
 
 def fatal(msg: str) -> None:
@@ -78,7 +77,7 @@ def get_token() -> str:
 def load_credentials() -> list[tuple[str, str]]:
     if not CREDS_FILE.exists():
         fatal(f"Credentials file not found: {CREDS_FILE}")
-    creds = []
+    seen: dict[str, str] = {}
     for raw in CREDS_FILE.read_text().splitlines():
         line = raw.strip()
         if not line or line.startswith("#"):
@@ -87,8 +86,11 @@ def load_credentials() -> list[tuple[str, str]]:
         if not user or not password:
             log.warning("Skipping malformed credentials line: %r", raw)
             continue
-        creds.append((user.strip(), password.strip()))
-    return creds
+        user = user.strip()
+        if user in seen:
+            log.warning("Duplicate entry for %s in credentials file; using last", user)
+        seen[user] = password.strip()
+    return list(seen.items())
 
 
 # ---------------------------------------------------------------------------
@@ -115,8 +117,10 @@ def check_account_credit(token: str) -> str | None:
 
 
 def append_credit_history(credit: str) -> None:
-    new_file = not CREDIT_HISTORY.exists() or CREDIT_HISTORY.stat().st_size == 0
-    with CREDIT_HISTORY.open("a", newline="") as f:
+    path = Path(__file__).parent / "credit_history" / f"{datetime.now().year}.csv"
+    path.parent.mkdir(exist_ok=True)
+    new_file = not path.exists() or path.stat().st_size == 0
+    with path.open("a", newline="") as f:
         writer = csv.writer(f)
         if new_file:
             writer.writerow(["datetime", "credit"])
@@ -204,12 +208,21 @@ def check_imap(user: str, password: str) -> tuple[bool, int | None]:
 
 def build_report(entries: list[tuple[str, str]], clean: int, credit: str | None) -> str:
     lines = []
+    unread_count = sum(1 for _, msg in entries if "unread" in msg)
     if entries:
         width = max(len(user) for user, _ in entries)
+        unread_counts = [int(msg.split()[0]) for _, msg in entries if msg.endswith("unread")]
+        num_width = len(str(max(unread_counts, default=0)))
         for user, msg in entries:
-            lines.append(f"{user:<{width}}  {msg}")
-    if clean:
+            if msg.endswith("unread"):
+                count = msg.split()[0]
+                lines.append(f"{user:<{width}}  {count:>{num_width}} unread")
+            else:
+                lines.append(f"{user:<{width}}  {msg}")
+    if unread_count:
         lines.append("")
+        lines.append(f"{unread_count} account{'s' if unread_count != 1 else ''} with unread mail")
+    if clean:
         lines.append(f"{clean} account{'s' if clean != 1 else ''} with no new mail")
     if not lines:
         lines.append("All clear.")
@@ -233,11 +246,11 @@ def send_email(subject: str, plain_body: str) -> None:
     from_addr = settings.get("SMTP_FROM", smtp_user)
     to_addr = settings.get("SMTP_TO", "")
 
-    if not all([host, smtp_user, smtp_password, to_addr]):
+    if not all([host, to_addr]):
         log.error("Incomplete SMTP config in .env; cannot send email")
         sys.exit(1)
 
-    html_body = f"<pre>{html.escape(plain_body)}</pre>"
+    html_body = f"<!DOCTYPE html><html><head><meta charset='utf-8'></head><body><pre>{html.escape(plain_body)}</pre></body></html>"
     msg = MIMEText(html_body, "html", "utf-8")
     msg["Subject"] = subject
     msg["From"] = from_addr
@@ -246,13 +259,15 @@ def send_email(subject: str, plain_body: str) -> None:
     try:
         if port == 465:
             with smtplib.SMTP_SSL(host, port, timeout=15) as smtp:
-                smtp.login(smtp_user, smtp_password)
+                if smtp_user and smtp_password:
+                    smtp.login(smtp_user, smtp_password)
                 smtp.send_message(msg)
         else:
             with smtplib.SMTP(host, port, timeout=15) as smtp:
                 smtp.ehlo()
-                smtp.starttls()
-                smtp.login(smtp_user, smtp_password)
+                if smtp_user and smtp_password:
+                    smtp.starttls()
+                    smtp.login(smtp_user, smtp_password)
                 smtp.send_message(msg)
         log.info("Email sent to %s", to_addr)
     except Exception as exc:
@@ -269,6 +284,9 @@ def main() -> None:
     parser.add_argument("--email", action="store_true", help="Send results via email")
     args = parser.parse_args()
 
+    start = datetime.now()
+    log.info("*************** Starting purelymail-alert")
+
     token = get_token()
     creds = load_credentials()
     cred_users = {user for user, _ in creds}
@@ -281,11 +299,19 @@ def main() -> None:
     entries: list[tuple[str, str]] = []
     clean = 0
 
+    api_user_set = set(api_users)
+
     # Cross-reference: API users with no credentials entry
     for api_user in sorted(api_users):
         if api_user not in cred_users:
             log.warning("No credentials for API user: %s", api_user)
             entries.append((api_user, "missing from password file"))
+
+    # Cross-reference: credentials with no matching API user
+    for user, _ in creds:
+        if user not in api_user_set:
+            log.warning("Credentials user not found in API: %s", user)
+            entries.append((user, "not found in API"))
 
     # IMAP check for each credential
     for user, password in creds:
@@ -308,6 +334,9 @@ def main() -> None:
         send_email(subject, report)
     else:
         print(report)
+
+    elapsed = datetime.now() - start
+    log.info("Done in %.1fs", elapsed.total_seconds())
 
 
 if __name__ == "__main__":
