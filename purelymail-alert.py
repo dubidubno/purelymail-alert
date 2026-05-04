@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Jarle
 """
 purelymail-alert.py — Purelymail account health check.
 
@@ -16,7 +18,7 @@ import smtplib
 import socket
 import sys
 import urllib.request
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from email.mime.text import MIMEText
 from logging.handlers import TimedRotatingFileHandler
 from pathlib import Path
@@ -135,6 +137,56 @@ def append_credit_history(credit: str) -> None:
         ])
 
 
+def load_credit_history(since: date | None = None) -> list[tuple[date, float]]:
+    hist_dir = Path(__file__).parent / "credit_history"
+    rows: list[tuple[datetime, float]] = []
+    for csv_path in sorted(hist_dir.glob("*.csv")):
+        try:
+            with csv_path.open(newline="") as fh:
+                for row in csv.DictReader(fh):
+                    try:
+                        rows.append((datetime.fromisoformat(row["datetime"]), float(row["credit"])))
+                    except (KeyError, ValueError, TypeError):
+                        continue
+        except OSError:
+            log.warning("Could not read credit history file: %s", csv_path)
+    by_date: dict[date, tuple[datetime, float]] = {}
+    for dt, credit in rows:
+        day = dt.date()
+        if since and day < since:
+            continue
+        if day not in by_date or dt > by_date[day][0]:
+            by_date[day] = (dt, credit)
+    return sorted([(day, credit) for day, (_, credit) in by_date.items()], key=lambda t: t[0])
+
+
+def estimate_runway(history: list[tuple[date, float]], window_days: int) -> str | None:
+    if len(history) < 2:
+        return None
+    epoch = history[0][0]
+    xs = [(d - epoch).days for d, _ in history]
+    ys = [c for _, c in history]
+    n = len(xs)
+    mean_x = sum(xs) / n
+    mean_y = sum(ys) / n
+    ss_xy = sum((x - mean_x) * (y - mean_y) for x, y in zip(xs, ys))
+    ss_xx = sum((x - mean_x) ** 2 for x in xs)
+    if ss_xx == 0 or ss_xy / ss_xx >= 0:
+        return None
+    burn_rate = abs(ss_xy / ss_xx)
+    last_day, last_credit = history[-1]
+    days_remaining = last_credit / burn_rate
+    if days_remaining > 36500:
+        return None
+    est_date = last_day + timedelta(days=round(days_remaining))
+    window_label = "all history" if window_days == 0 else f"{window_days}-day window"
+    return (
+        f"Burn rate: {burn_rate:.4f}/day ({window_label})"
+        f" — ~{round(days_remaining)} days remaining"
+        f" (est. {est_date.isoformat()})"
+    )
+
+
 def list_api_users(token: str) -> list[str]:
     req = urllib.request.Request(
         f"{API_BASE}/api/v0/listUser",
@@ -206,7 +258,7 @@ def check_imap(user: str, password: str) -> tuple[bool, int | None]:
 # Output helpers
 # ---------------------------------------------------------------------------
 
-def build_report(entries: list[tuple[str, str]], clean: int, credit: str | None) -> str:
+def build_report(entries: list[tuple[str, str]], clean: int, credit: str | None, runway: str | None = None, elapsed: float | None = None) -> str:
     lines = []
     unread_count = sum(1 for _, msg in entries if "unread" in msg)
     if entries:
@@ -232,9 +284,14 @@ def build_report(entries: list[tuple[str, str]], clean: int, credit: str | None)
             lines.append(f"Account credit: {float(credit):.2f}")
         except (TypeError, ValueError):
             lines.append(f"Account credit: {credit}")
+        if runway is not None:
+            lines.append(runway)
+    lines.append("")
     lines.append(socket.gethostname())
     lines.append(str(Path(__file__).resolve()))
     lines.append(datetime.now().astimezone().isoformat(timespec="seconds"))
+    if elapsed is not None:
+        lines.append(f"Done in {elapsed:.1f}s")
     return "\n".join(lines)
 
 
@@ -296,6 +353,11 @@ def main() -> None:
     if credit is not None:
         append_credit_history(credit)
 
+    window_days = int(settings.get("CREDIT_HISTORY_DAYS", 90))
+    cutoff = date.today() - timedelta(days=window_days) if window_days > 0 else None
+    history = load_credit_history(since=cutoff)
+    runway = estimate_runway(history, window_days)
+
     entries: list[tuple[str, str]] = []
     clean = 0
 
@@ -323,7 +385,8 @@ def main() -> None:
         elif unseen == 0:
             clean += 1
 
-    report = build_report(entries, clean, credit)
+    elapsed = (datetime.now() - start).total_seconds()
+    report = build_report(entries, clean, credit, runway=runway, elapsed=elapsed)
 
     if args.email:
         today = date.today().isoformat()
@@ -335,8 +398,7 @@ def main() -> None:
     else:
         print(report)
 
-    elapsed = datetime.now() - start
-    log.info("Done in %.1fs", elapsed.total_seconds())
+    log.info("Done in %.1fs", (datetime.now() - start).total_seconds())
 
 
 if __name__ == "__main__":

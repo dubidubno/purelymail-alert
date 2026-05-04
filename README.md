@@ -77,3 +77,7 @@ Run daily at 07:00 and email results:
 ```
 0 7 * * * cd /path/to/purelymail-alert && .venv/bin/python purelymail-alert.py --email
 ```
+
+## License
+
+This project is licensed under the [GNU General Public License v3.0 or later](LICENSE).
