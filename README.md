@@ -72,6 +72,10 @@ Output report as JSON (compact on stdout, pretty-printed when emailed):
 .venv/bin/python purelymail-alert.py --json
 .venv/bin/python purelymail-alert.py --json --email
 ```
+To pretty-print standard output you can use `jq`:
+```bash
+.venv/bin/python purelymail-alert.py --json | jq .
+```
 
 ## Credit history
 
