@@ -1,6 +1,6 @@
 # purelymail-alert
 
-Uses the [Purelymail](https://purelymail.com) API to get all mail accounts, then checks each one via IMAP for login failures and unread mail. Optionally sends results by email. Tracks account credit balance over time and estimates how long the credit will last based on historical burn rate.
+Uses the [Purelymail](https://purelymail.com) API to get all mail accounts, then checks each one via IMAP for login failures and unread mail. Optionally sends results by email. Also tracks account credit balance over time.
 
 ## Setup
 
@@ -72,6 +72,10 @@ Output report as JSON (compact on stdout, pretty-printed when emailed):
 .venv/bin/python purelymail-alert.py --json
 .venv/bin/python purelymail-alert.py --json --email
 ```
+
+## Credit history
+
+Account credit is recorded to `credit_history/<year>.csv` on each run. This is used to estimate burn rate and how long the remaining credit will last.
 
 ## Logs
 
