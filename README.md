@@ -1,6 +1,6 @@
 # purelymail-alert
 
-Uses the [Purelymail](https://purelymail.com) API to get all mail accounts, then checks each one via IMAP for login failures and unread mail. Optionally sends results by email. Also tracks account credit balance over time.
+Uses the [Purelymail](https://purelymail.com) API to get all mail accounts, then checks each one via IMAP for unread mail. Optionally sends results by email. Also tracks account credit balance over time.
 
 ## Setup
 
