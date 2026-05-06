@@ -3,3 +3,6 @@ smtp_port: 587
 smtp_user: "alerts@example.com"
 smtp_from: "alerts@example.com"
 smtp_to:   "admin@example.com"
+
+# Days of credit history used for burn-rate estimation. Set to 0 for all history.
+credit_history_days: 90

@@ -132,7 +132,8 @@ def check_account_credit(token: str) -> str | None:
 
 
 def append_credit_history(credit: str) -> None:
-    path = Path(__file__).parent / "credit_history" / f"{datetime.now().year}.csv"
+    now = datetime.now().astimezone()
+    path = Path(__file__).parent / "credit_history" / f"{now.year}.csv"
     path.parent.mkdir(exist_ok=True)
     new_file = not path.exists() or path.stat().st_size == 0
     with path.open("a", newline="") as f:
@@ -144,10 +145,7 @@ def append_credit_history(credit: str) -> None:
         except (TypeError, ValueError):
             log.error("Unexpected credit value from API: %r", credit)
             credit_val = str(credit)
-        writer.writerow([
-            datetime.now().astimezone().isoformat(timespec="seconds"),
-            credit_val,
-        ])
+        writer.writerow([now.isoformat(timespec="seconds"), credit_val])
 
 
 def load_credit_history(since: date | None = None) -> list[tuple[date, float]]:
@@ -173,7 +171,7 @@ def load_credit_history(since: date | None = None) -> list[tuple[date, float]]:
     return sorted([(day, credit) for day, (_, credit) in by_date.items()], key=lambda t: t[0])
 
 
-def estimate_runway(history: list[tuple[date, float]], window_days: int) -> str | None:
+def estimate_runway(history: list[tuple[date, float]], window_days: int) -> dict | None:
     if len(history) < 2:
         return None
     epoch = history[0][0]
@@ -192,12 +190,12 @@ def estimate_runway(history: list[tuple[date, float]], window_days: int) -> str 
     if days_remaining > 36500:
         return None
     est_date = last_day + timedelta(days=round(days_remaining))
-    window_label = "all history" if window_days == 0 else f"{window_days}-day window"
-    return (
-        f"Burn rate: {burn_rate:.4f}/day ({window_label})"
-        f" — ~{round(days_remaining)} days remaining"
-        f" (est. {est_date.isoformat()})"
-    )
+    return {
+        "burn_rate_per_day": round(burn_rate, 4),
+        "days_remaining": round(days_remaining),
+        "estimated_depletion": est_date.isoformat(),
+        "window_days": window_days,
+    }
 
 
 def list_api_users(token: str) -> list[str]:
@@ -217,8 +215,7 @@ def list_api_users(token: str) -> list[str]:
             log.info("API returned %d users", len(users))
             return users
     except Exception as exc:
-        log.error("Failed to call listUser API: %s", exc)
-        sys.exit(1)
+        fatal(f"Failed to call listUser API: {exc}")
 
 
 # ---------------------------------------------------------------------------
@@ -232,8 +229,7 @@ def check_imap(user: str, password: str) -> tuple[bool, int | None]:
     """
     imap = None
     try:
-        imap = imaplib.IMAP4_SSL(IMAP_HOST, IMAP_PORT)
-        imap.socket().settimeout(10)
+        imap = imaplib.IMAP4_SSL(IMAP_HOST, IMAP_PORT, timeout=10)
     except Exception as exc:
         log.error("IMAP connection error for %s: %s", user, exc)
         return False, None
@@ -271,19 +267,18 @@ def check_imap(user: str, password: str) -> tuple[bool, int | None]:
 # Output helpers
 # ---------------------------------------------------------------------------
 
-def build_report(entries: list[tuple[str, str]], clean: int, credit: str | None, runway: str | None = None, elapsed: float | None = None) -> str:
+def build_report(entries: list[tuple[str, str, int | None]], clean: int, credit: str | None, runway: dict | None = None, elapsed: float | None = None) -> str:
     lines = []
-    unread_count = sum(1 for _, msg in entries if "unread" in msg)
+    unread_count = sum(1 for _, status, _ in entries if status == "unread")
     if entries:
-        width = max(len(user) for user, _ in entries)
-        unread_counts = [int(msg.split()[0]) for _, msg in entries if msg.endswith("unread")]
+        width = max(len(user) for user, _, _ in entries)
+        unread_counts = [c for _, status, c in entries if status == "unread" and c is not None]
         num_width = len(str(max(unread_counts, default=0)))
-        for user, msg in entries:
-            if msg.endswith("unread"):
-                count = msg.split()[0]
+        for user, status, count in entries:
+            if status == "unread" and count is not None:
                 lines.append(f"{user:<{width}}  {count:>{num_width}} unread")
             else:
-                lines.append(f"{user:<{width}}  {msg}")
+                lines.append(f"{user:<{width}}  {status}")
     if unread_count:
         lines.append("")
         lines.append(f"{unread_count} account{'s' if unread_count != 1 else ''} with unread mail")
@@ -298,14 +293,72 @@ def build_report(entries: list[tuple[str, str]], clean: int, credit: str | None,
         except (TypeError, ValueError):
             lines.append(f"Account credit: {credit}")
         if runway is not None:
-            lines.append(runway)
-    lines.append("")
+            window_label = "all history" if runway["window_days"] == 0 else f"{runway['window_days']}-day window"
+            lines.append(
+                f"Burn rate: {runway['burn_rate_per_day']:.4f}/day ({window_label})"
+                f" — ~{runway['days_remaining']} days remaining"
+                f" (est. {runway['estimated_depletion']})"
+            )
+        lines.append("")
     lines.append(socket.gethostname())
     lines.append(str(Path(__file__).resolve()))
     lines.append(datetime.now().astimezone().isoformat(timespec="seconds"))
     if elapsed is not None:
         lines.append(f"Done in {elapsed:.1f}s")
     return "\n".join(lines)
+
+
+def build_json_report(
+    entries: list[tuple[str, str, int | None]],
+    clean: int,
+    credit: str | None,
+    runway: dict | None = None,
+    elapsed: float | None = None,
+) -> dict:
+    alerts = []
+    for user, status, count in entries:
+        entry: dict = {"user": user, "status": status}
+        if count is not None:
+            entry["unseen"] = count
+        alerts.append(entry)
+
+    unread = sum(1 for _, s, _ in entries if s == "unread")
+    login_errors = sum(1 for _, s, _ in entries if s == "login_error")
+    missing_password = sum(1 for _, s, _ in entries if s == "missing_password")
+    not_in_api = sum(1 for _, s, _ in entries if s == "not_in_api")
+
+    if login_errors:
+        overall = "error"
+    elif missing_password or not_in_api:
+        overall = "warning"
+    else:
+        overall = "ok"
+
+    total = clean + len(entries)
+    data: dict = {
+        "status": overall,
+        "timestamp": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "host": socket.gethostname(),
+        "alerts": alerts,
+        "summary": {
+            "total": total,
+            "ok": clean,
+            "unread": unread,
+            "login_error": login_errors,
+            "missing_password": missing_password,
+            "not_in_api": not_in_api,
+        },
+    }
+    if credit is not None:
+        try:
+            data["credit"] = round(float(credit), 2)
+        except (TypeError, ValueError):
+            data["credit"] = credit
+    if runway is not None:
+        data["runway"] = runway
+    if elapsed is not None:
+        data["elapsed_seconds"] = round(elapsed, 1)
+    return data
 
 
 def send_email(subject: str, plain_body: str) -> None:
@@ -317,7 +370,7 @@ def send_email(subject: str, plain_body: str) -> None:
     to_addr = settings.get("SMTP_TO", "")
 
     if not all([host, to_addr]):
-        log.error("Incomplete SMTP config in .env; cannot send email")
+        log.error("Incomplete SMTP config; cannot send email")
         sys.exit(1)
 
     html_body = f"<!DOCTYPE html><html><head><meta charset='utf-8'></head><body><pre>{html.escape(plain_body)}</pre></body></html>"
@@ -352,6 +405,7 @@ def send_email(subject: str, plain_body: str) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Purelymail account health check")
     parser.add_argument("--email", action="store_true", help="Send results via email")
+    parser.add_argument("--json", action="store_true", help="Output report as JSON")
     args = parser.parse_args()
 
     start = datetime.now()
@@ -371,7 +425,7 @@ def main() -> None:
     history = load_credit_history(since=cutoff)
     runway = estimate_runway(history, window_days)
 
-    entries: list[tuple[str, str]] = []
+    entries: list[tuple[str, str, int | None]] = []
     clean = 0
 
     api_user_set = set(api_users)
@@ -380,36 +434,38 @@ def main() -> None:
     for api_user in sorted(api_users):
         if api_user not in cred_users:
             log.warning("No credentials for API user: %s", api_user)
-            entries.append((api_user, "missing from password file"))
+            entries.append((api_user, "missing_password", None))
 
     # Cross-reference: credentials with no matching API user
     for user, _ in creds:
         if user not in api_user_set:
             log.warning("Credentials user not found in API: %s", user)
-            entries.append((user, "not found in API"))
+            entries.append((user, "not_in_api", None))
 
     # IMAP check for each credential
     for user, password in creds:
         login_ok, unseen = check_imap(user, password)
         if not login_ok:
-            entries.append((user, "login error"))
+            entries.append((user, "login_error", None))
         elif unseen is not None and unseen > 0:
-            entries.append((user, f"{unseen} unread"))
+            entries.append((user, "unread", unseen))
         elif unseen == 0:
             clean += 1
 
     elapsed = (datetime.now() - start).total_seconds()
-    report = build_report(entries, clean, credit, runway=runway, elapsed=elapsed)
+
+    if args.json:
+        data = build_json_report(entries, clean, credit, runway=runway, elapsed=elapsed)
+        body = json.dumps(data, indent=2) if args.email else json.dumps(data)
+    else:
+        body = build_report(entries, clean, credit, runway=runway, elapsed=elapsed)
 
     if args.email:
         today = date.today().isoformat()
-        if entries:
-            subject = f"Purelymail alert — {today}"
-        else:
-            subject = f"Purelymail — All clear ({today})"
-        send_email(subject, report)
+        subject = f"Purelymail alert — {today}" if entries else f"Purelymail — All clear ({today})"
+        send_email(subject, body)
     else:
-        print(report)
+        print(body)
 
     log.info("Done in %.1fs", (datetime.now() - start).total_seconds())
 
