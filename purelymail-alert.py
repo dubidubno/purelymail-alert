@@ -267,9 +267,23 @@ def check_imap(user: str, password: str) -> tuple[bool, int | None]:
 # Output helpers
 # ---------------------------------------------------------------------------
 
+_STATUS_LABELS = {
+    "missing_password": "missing from password file",
+    "not_in_api": "not found in API",
+    "login_error": "login error",
+}
+
+_SUMMARY_LABELS = [
+    ("unread",           "account{s} with unread mail"),
+    ("clean",            "account{s} with no new mail"),
+    ("missing_password", "account{s} missing from password file"),
+    ("not_in_api",       "account{s} not found in API"),
+    ("login_error",      "account{s} with login error"),
+]
+
+
 def build_report(entries: list[tuple[str, str, int | None]], clean: int, credit: str | None, runway: dict | None = None, elapsed: float | None = None) -> str:
     lines = []
-    unread_count = sum(1 for _, status, _ in entries if status == "unread")
     if entries:
         width = max(len(user) for user, _, _ in entries)
         unread_counts = [c for _, status, c in entries if status == "unread" and c is not None]
@@ -278,14 +292,24 @@ def build_report(entries: list[tuple[str, str, int | None]], clean: int, credit:
             if status == "unread" and count is not None:
                 lines.append(f"{user:<{width}}  {count:>{num_width}} unread")
             else:
-                lines.append(f"{user:<{width}}  {status}")
-    if unread_count:
-        lines.append("")
-        lines.append(f"{unread_count} account{'s' if unread_count != 1 else ''} with unread mail")
-    if clean:
-        lines.append(f"{clean} account{'s' if clean != 1 else ''} with no new mail")
-    if not lines:
-        lines.append("All clear.")
+                label = _STATUS_LABELS.get(status, status)
+                lines.append(f"{user:<{width}}  {label}")
+
+    counts = {s: sum(1 for _, st, _ in entries if st == s) for s, _ in _SUMMARY_LABELS}
+    counts["clean"] = clean
+    total = sum(counts.values())
+
+    summary_rows = [
+        (n, tmpl.format(s="s" if n != 1 else ""))
+        for key, tmpl in _SUMMARY_LABELS
+        if (n := counts[key])
+    ]
+    summary_rows.append((total, f"total account{'s' if total != 1 else ''}"))
+
+    lines.append("")
+    w = len(str(max(n for n, _ in summary_rows)))
+    for n, label in summary_rows:
+        lines.append(f"{n:>{w}} {label}")
     lines.append("")
     if credit is not None:
         try:
@@ -420,10 +444,15 @@ def main() -> None:
     if credit is not None:
         append_credit_history(credit)
 
+    pricing_model = settings.get("PRICING_MODEL", "advanced").lower()
+
     window_days = int(settings.get("CREDIT_HISTORY_DAYS", 90))
-    cutoff = date.today() - timedelta(days=window_days) if window_days > 0 else None
-    history = load_credit_history(since=cutoff)
-    runway = estimate_runway(history, window_days)
+    if pricing_model == "advanced":
+        cutoff = date.today() - timedelta(days=window_days) if window_days > 0 else None
+        history = load_credit_history(since=cutoff)
+        runway = estimate_runway(history, window_days)
+    else:
+        runway = None
 
     entries: list[tuple[str, str, int | None]] = []
     clean = 0

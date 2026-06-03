@@ -22,15 +22,18 @@ cp .secrets.example.yaml .secrets.yaml
 chmod 600 .secrets.yaml
 ```
 
-**`settings.yaml`** — SMTP settings for outgoing alert emails:
+**`settings.yaml`** — pricing model, SMTP settings, and other options:
 
 ```yaml
+pricing_model: advanced  # "advanced" (pay-as-you-go) or "simple" ($10/year flat fee)
 smtp_host: "smtp.example.com"
 smtp_port: 587
 smtp_user: "alerts@example.com"
 smtp_from: "alerts@example.com"
 smtp_to:   "admin@example.com"
 ```
+
+Set `pricing_model: simple` if you are on the flat-fee plan. This hides the burn rate and runway estimate, which are meaningless for a fixed annual charge. The credit balance is always shown regardless of plan.
 
 **`.secrets.yaml`** — API token and SMTP password:
 

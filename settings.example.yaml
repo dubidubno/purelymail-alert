@@ -1,3 +1,6 @@
+# "advanced" (pay-as-you-go) or "simple" ($10/year flat fee)
+pricing_model: advanced
+
 smtp_host: "smtp.example.com"
 smtp_port: 587
 smtp_user: "alerts@example.com"
