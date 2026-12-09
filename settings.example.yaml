@@ -8,4 +8,5 @@ smtp_from: "alerts@example.com"
 smtp_to:   "admin@example.com"
 
 # Days of credit history used for burn-rate estimation. Set to 0 for all history.
+# A single number or a list, e.g. [7, 30, 90], shows one burn rate per window.
 credit_history_days: 90

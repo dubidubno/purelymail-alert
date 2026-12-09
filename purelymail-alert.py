@@ -207,6 +207,18 @@ def estimate_runway(history: list[tuple[date, float]], window_days: int) -> dict
     }
 
 
+def get_windows() -> list[int]:
+    """Burn-rate windows in days from CREDIT_HISTORY_DAYS (int or list); 0 = all history."""
+    raw = settings.get("CREDIT_HISTORY_DAYS", 90)
+    values = raw if isinstance(raw, (list, tuple)) else [raw]
+    windows: list[int] = []
+    for v in values:
+        n = int(v)
+        if n not in windows:
+            windows.append(n)
+    return windows or [90]
+
+
 def list_api_users(token: str) -> list[str]:
     req = urllib.request.Request(
         f"{API_BASE}/api/v0/listUser",
@@ -291,7 +303,7 @@ _SUMMARY_LABELS = [
 ]
 
 
-def build_report(entries: list[tuple[str, str, int | None]], clean: int, credit: str | None, runway: dict | None = None, elapsed: float | None = None) -> str:
+def build_report(entries: list[tuple[str, str, int | None]], clean: int, credit: str | None, runways: list[dict] | None = None, elapsed: float | None = None) -> str:
     lines = []
     if entries:
         width = max(len(user) for user, _, _ in entries)
@@ -325,7 +337,7 @@ def build_report(entries: list[tuple[str, str, int | None]], clean: int, credit:
             lines.append(f"Account credit: {float(credit):.2f}")
         except (TypeError, ValueError):
             lines.append(f"Account credit: {credit}")
-        if runway is not None:
+        for runway in runways or []:
             window_label = "all history" if runway["window_days"] == 0 else f"{runway['window_days']}-day window"
             lines.append(
                 f"Burn rate: {runway['burn_rate_per_day']:.4f}/day ({window_label})"
@@ -345,7 +357,7 @@ def build_json_report(
     entries: list[tuple[str, str, int | None]],
     clean: int,
     credit: str | None,
-    runway: dict | None = None,
+    runways: list[dict] | None = None,
     elapsed: float | None = None,
 ) -> dict:
     alerts = []
@@ -387,8 +399,8 @@ def build_json_report(
             data["credit"] = round(float(credit), 2)
         except (TypeError, ValueError):
             data["credit"] = credit
-    if runway is not None:
-        data["runway"] = runway
+    if runways:
+        data["runways"] = runways
     if elapsed is not None:
         data["elapsed_seconds"] = round(elapsed, 1)
     return data
@@ -455,13 +467,17 @@ def main() -> None:
 
     pricing_model = settings.get("PRICING_MODEL", "advanced").lower()
 
-    window_days = int(settings.get("CREDIT_HISTORY_DAYS", 90))
+    runways: list[dict] = []
     if pricing_model == "advanced":
-        cutoff = date.today() - timedelta(days=window_days) if window_days > 0 else None
+        windows = get_windows()
+        today = date.today()
+        cutoff = None if 0 in windows else today - timedelta(days=max(windows))
         history = load_credit_history(since=cutoff)
-        runway = estimate_runway(history, window_days)
-    else:
-        runway = None
+        for w in windows:
+            w_history = [h for h in history if h[0] >= today - timedelta(days=w)] if w > 0 else history
+            runway = estimate_runway(w_history, w)
+            if runway is not None:
+                runways.append(runway)
 
     entries: list[tuple[str, str, int | None]] = []
     clean = 0
@@ -493,10 +509,10 @@ def main() -> None:
     elapsed = (datetime.now() - start).total_seconds()
 
     if args.json:
-        data = build_json_report(entries, clean, credit, runway=runway, elapsed=elapsed)
+        data = build_json_report(entries, clean, credit, runways=runways, elapsed=elapsed)
         body = json.dumps(data, indent=2) if args.email else json.dumps(data)
     else:
-        body = build_report(entries, clean, credit, runway=runway, elapsed=elapsed)
+        body = build_report(entries, clean, credit, runways=runways, elapsed=elapsed)
 
     if args.email:
         today = date.today().isoformat()

@@ -87,6 +87,8 @@ To pretty-print standard output you can use `jq`:
 
 Account credit is recorded to `credit_history/<year>.csv` on each run. This is used to estimate burn rate and how long the remaining credit will last.
 
+The burn rate window is set by `credit_history_days` in `settings.yaml`. Use a single number (`90`), `0` for all history, or a list (`[7, 30, 90]`) to show one burn rate per window.
+
 ## Logs
 
 Logs are written to the `log/` directory next to the script. One log file per day, kept for 30 days. If something isn't working, check `log/purelymail-alert.log` first.
