@@ -67,6 +67,7 @@ _BASE = Path(__file__).parent
 settings = Dynaconf(settings_files=[_BASE / "settings.yaml", _BASE / ".secrets.yaml"])
 
 API_BASE = "https://purelymail.com"
+TOPUP_THRESHOLD = 5.00  # minimum top-up is $10; any day-over-day increase above this is a top-up
 IMAP_HOST = "imap.purelymail.com"
 IMAP_PORT = 993
 CREDS_FILE = Path(__file__).parent / "user_passwords"
@@ -176,7 +177,15 @@ def estimate_runway(history: list[tuple[date, float]], window_days: int) -> dict
         return None
     epoch = history[0][0]
     xs = [(d - epoch).days for d, _ in history]
+    # Credit only goes down through usage, so any increase is a top-up. Remove
+    # each top-up by shifting all earlier values up by its size, which leaves
+    # a continuous burn-only series that spans the whole window.
     ys = [c for _, c in history]
+    for i in range(1, len(ys)):
+        jump = ys[i] - ys[i - 1]
+        if jump > TOPUP_THRESHOLD:
+            for j in range(i):
+                ys[j] += jump
     n = len(xs)
     mean_x = sum(xs) / n
     mean_y = sum(ys) / n
